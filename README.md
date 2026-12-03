@@ -1,16 +1,16 @@
-watermark hook on 
-
-com.oplus.camera 
-
-version 3.111.10
+![](IMG_20261204_001302_324.jpg)
 
 
 
+# Watermark Hook
 
+Watermark hook on `com.oplus.camera`
 
-#spoof camera watermark to
+Tested on this version: `3.111.10`
 
+## Spoof camera watermark to
 
+```
 Apple | iPhone 17
 Apple | iPhone Air
 Apple | iPhone 16 Pro Max
@@ -41,6 +41,6 @@ samsung | Galaxy S25+
 samsung | Galaxy S25
 samsung | Galaxy S25 Edge
 samsung | Galaxy Z Fold7
+```
 
-
-#You can clone the repo and customize the code to add more extra devices
+You can clone the repo and customize the code to add more extra devices.
