@@ -2,11 +2,23 @@
 
 
 
-# Watermark Hook
+# Watermark Hook for Oppo
 
 Watermark hook on `com.oplus.camera`
 
 Tested on this version: `3.111.10`
+
+~Install and activate it in LSPosed/Vector.
+Select com.oplus.camera as scope 
+
+~open Camprofile apk and select a device model to spoof 
+
+~forcestop camera apk
+
+~open camera and go to settings , watermark and turn on Device Model
+
+~Take a photo
+
 
 ## Spoof camera watermark to
 
