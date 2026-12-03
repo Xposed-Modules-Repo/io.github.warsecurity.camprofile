@@ -26,7 +26,7 @@ public class Hook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (!PKG.equals(lp.packageName)) return;
-        prefs = new XSharedPreferences("com.camprofile", "profile");
+        prefs = new XSharedPreferences("io.github.warsecurity.camprofile", "profile");
         hookWatermark(lp.classLoader);
         hookExif(lp.classLoader);
     }
