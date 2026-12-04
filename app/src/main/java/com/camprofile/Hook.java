@@ -1,69 +1,88 @@
 package com.camprofile;
 
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XC_MethodReplacement;
-import de.robv.android.xposed.XSharedPreferences;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import android.content.SharedPreferences;
+import android.util.Log;
 
-public class Hook implements IXposedHookLoadPackage {
+import io.github.libxposed.api.XposedModule;
+
+import java.lang.reflect.Method;
+
+public class Hook extends XposedModule {
     private static final String PKG = "com.oplus.camera";
-    private static XSharedPreferences prefs;
+    private static final String TAG = "CamProfile";
+    private SharedPreferences prefs;
 
-    private static String[] cur() {
+    private String[] cur() {
         int i = 2;
-        try { prefs.reload(); i = prefs.getInt("idx", 2); } catch (Throwable ignored) {}
+        try { i = prefs.getInt("idx", 2); } catch (Throwable ignored) {}
         if (i < 0 || i >= Profiles.ALL.length) i = 2;
         return Profiles.ALL[i];
     }
 
-    private static String watermark() {
-        return cur()[0];
-    }
-
     @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
-        if (!PKG.equals(lp.packageName)) return;
-        prefs = new XSharedPreferences("io.github.warsecurity.camprofile", "profile");
-        hookWatermark(lp.classLoader);
-        hookExif(lp.classLoader);
+    public void onPackageLoaded(PackageLoadedParam param) {
+        if (!PKG.equals(param.getPackageName())) return;
+        try { prefs = getRemotePreferences("profile"); }
+        catch (Throwable t) { log(Log.ERROR, TAG, "prefs: " + t); }
+        ClassLoader cl = param.getDefaultClassLoader();
+        hookWatermark(cl);
+        hookExif(cl);
     }
 
     private void hookWatermark(ClassLoader cl) {
-        Class<?> u = XposedHelpers.findClassIfExists("com.oplus.camera.util.Util", cl);
-        if (u == null) { XposedBridge.log("[CamProfile] Util not found"); return; }
-        for (String m : new String[]{"getMarketName", "getVendorMarketName"}) {
-            try {
-                XposedBridge.hookAllMethods(u, m, new XC_MethodReplacement() {
-                    @Override protected Object replaceHookedMethod(MethodHookParam p) { return watermark(); }
-                });
-            } catch (Throwable t) { XposedBridge.log("[CamProfile] hook " + m + ": " + t); }
+        Class<?> u;
+        try { u = cl.loadClass("com.oplus.camera.util.Util"); }
+        catch (Throwable t) { log(Log.ERROR, TAG, "Util not found"); return; }
+        for (Method m : u.getDeclaredMethods()) {
+            String n = m.getName();
+            if (!n.equals("getMarketName") && !n.equals("getVendorMarketName")) continue;
+            try { hook(m).intercept(chain -> cur()[0]); }
+            catch (Throwable t) { log(Log.ERROR, TAG, "hook " + n + ": " + t); }
         }
-        XposedBridge.log("[CamProfile] watermark hooked");
+        log(Log.INFO, TAG, "watermark hooked");
     }
 
     private void hookExif(ClassLoader cl) {
-        Class<?> x = XposedHelpers.findClassIfExists("com.oplus.exif.OplusExifInterface", cl);
-        if (x == null) { XposedBridge.log("[CamProfile] OplusExifInterface not found"); return; }
-        XposedBridge.hookAllMethods(x, "writeExif", new XC_MethodHook() {
-            @Override protected void beforeHookedMethod(MethodHookParam p) {
-                if (p.args.length == 0 || !(p.args[0] instanceof byte[])) return;
-                String[] pr = cur();
-                int n = patch((byte[]) p.args[0], pr);
-                try {  // also fix the interface's own copy
-                    Object mk = XposedHelpers.callMethod(p.thisObject, "buildTag", 271, pr[1]);
-                    if (mk != null) XposedHelpers.callMethod(p.thisObject, "setTag", mk);
-                    Object md = XposedHelpers.callMethod(p.thisObject, "buildTag", 272, pr[2]);
-                    if (md != null) XposedHelpers.callMethod(p.thisObject, "setTag", md);
-                    Object sw = XposedHelpers.callMethod(p.thisObject, "buildTag", 305, pr[3]);
-                    if (sw != null) XposedHelpers.callMethod(p.thisObject, "setTag", sw);
-                } catch (Throwable t) { XposedBridge.log("[CamProfile] setTag: " + t); }
-                XposedBridge.log("[CamProfile] patched " + n + " tag(s) -> " + pr[2]);
+        Class<?> x;
+        try { x = cl.loadClass("com.oplus.exif.OplusExifInterface"); }
+        catch (Throwable t) { log(Log.ERROR, TAG, "OplusExifInterface not found"); return; }
+        for (Method m : x.getDeclaredMethods()) {
+            if (!m.getName().equals("writeExif")) continue;
+            try {
+                hook(m).intercept(chain -> {
+                    try { beforeWriteExif(chain.getThisObject(), chain.getArg(0)); }
+                    catch (Throwable t) { log(Log.ERROR, TAG, "writeExif: " + t); }
+                    return chain.proceed();
+                });
+            } catch (Throwable t) { log(Log.ERROR, TAG, "hook writeExif: " + t); }
+        }
+        log(Log.INFO, TAG, "exif hooked");
+    }
+
+    private void beforeWriteExif(Object self, Object a0) {
+        if (!(a0 instanceof byte[])) return;
+        String[] pr = cur();
+        int n = patch((byte[]) a0, pr);
+        try {  // also fix the interface's own copy
+            int[] ids = {271, 272, 305};
+            String[] vals = {pr[1], pr[2], pr[3]};
+            for (int k = 0; k < 3; k++) {
+                Object tag = call(self, "buildTag", ids[k], vals[k]);
+                if (tag != null) call(self, "setTag", tag);
             }
-        });
-        XposedBridge.log("[CamProfile] exif hooked");
+        } catch (Throwable t) { log(Log.ERROR, TAG, "setTag: " + t); }
+        log(Log.INFO, TAG, "patched " + n + " tag(s) -> " + pr[2]);
+    }
+
+    private static Object call(Object o, String name, Object... a) throws Exception {
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name) || m.getParameterTypes().length != a.length) continue;
+                try { m.setAccessible(true); return m.invoke(o, a); }
+                catch (IllegalArgumentException ignored) {}
+            }
+        }
+        throw new NoSuchMethodException(name);
     }
 
     private static int u16(byte[] a, int o, boolean le) {
@@ -78,11 +97,11 @@ public class Hook implements IXposedHookLoadPackage {
     }
 
     /** Patches Make/Model/Software in IFD0 in place. Strings must fit the existing slot. */
-    private static int patch(byte[] a, String[] p) {
+    private int patch(byte[] a, String[] p) {
         try {
             if (a.length < 64 || (a[0] & 0xff) != 0xff || (a[1] & 0xff) != 0xd8
                     || (a[2] & 0xff) != 0xff || (a[3] & 0xff) != 0xe1) return 0;
-            final int base = 12;                       // TIFF header after "Exif\0\0"
+            final int base = 12;
             boolean le = (a[base] & 0xff) == 0x49;
             int ifd = base + (int) u32(a, base + 4, le);
             int n = u16(a, ifd, le), done = 0;
@@ -92,7 +111,7 @@ public class Hook implements IXposedHookLoadPackage {
                 String want = tag == 0x010F ? p[1] : tag == 0x0110 ? p[2] : tag == 0x0131 ? p[3] : null;
                 if (want == null || type != 2) continue;
                 if (want.length() + 1 > cnt) {
-                    XposedBridge.log("[CamProfile] too long for tag 0x" + Integer.toHexString(tag)
+                    log(Log.WARN, TAG, "too long for tag 0x" + Integer.toHexString(tag)
                             + " (max " + (cnt - 1) + "): " + want);
                     continue;
                 }
@@ -102,7 +121,7 @@ public class Hook implements IXposedHookLoadPackage {
             }
             return done;
         } catch (Throwable t) {
-            XposedBridge.log("[CamProfile] patch error: " + t);
+            log(Log.ERROR, TAG, "patch error: " + t);
             return 0;
         }
     }
