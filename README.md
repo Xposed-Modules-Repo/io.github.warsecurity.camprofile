@@ -13,10 +13,11 @@ Select com.oplus.camera as scope
 
 ~open Camprofile apk and select a device model to spoof 
 
-~forcestop camera apk
+
 
 ~open camera and go to settings , watermark and turn on Device Model
 
+~force stop camera apk and reopen
 ~Take a photo
 
 
